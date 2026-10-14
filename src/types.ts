@@ -378,6 +378,8 @@ export interface ArchitectureIndex {
   incrementals_since_full?: number;
   /** Last completed setup phase, written by setup scans under the writer lease. */
   setup_phase?: 'fast' | 'deep';
+  /** Successful source analyzers from the last scan, reused unchanged on noop. */
+  analyzed_languages?: string[];
   project_path: string;         // Absolute path to project root
 
   // Project-level metadata (for agent context)

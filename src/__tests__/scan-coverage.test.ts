@@ -136,6 +136,55 @@ describe('Python import graph (regression fixture: __tests__/fixtures/python-rep
 });
 
 describe('scan coverage reporting (honest disclosure of what was and was not analyzed)', () => {
+  it('preserves successful edgeless Swift analysis across a noop', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'navgator-edgeless-swift-'));
+    try {
+      writeFixture(tmpRoot, 'project.yml', 'name: Demo\ntargets:\n  Demo:\n    type: application\n');
+      writeFixture(tmpRoot, 'empty.swift', '// no declarations\n');
+      for (const mode of ['full', 'auto'] as const) {
+        const outcome = await scan(tmpRoot, { mode, noAudit: true });
+        if (outcome.status !== 'completed' && outcome.status !== 'noop') throw new Error(outcome.status);
+        expect(outcome.coverage?.languages.find(l => l.language === 'Swift')?.analyzed).toBe(true);
+      }
+    } finally { fs.rmSync(tmpRoot, { recursive: true, force: true }); }
+  }, 30000);
+
+  it('maps XcodeGen-only Swift sources without generated Xcode metadata', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'navgator-xcodegen-'));
+    try {
+      writeFixture(tmpRoot, 'project.yml', 'name: Demo\ntargets:\n  Demo:\n    type: application\n    platform: macOS\n    sources: [Sources]\n');
+      writeFixture(tmpRoot, 'Sources/Store.swift', 'final class Store {}\n');
+      writeFixture(tmpRoot, 'Sources/Screen.swift', 'struct Screen { let store = Store() }\n');
+      const outcome = await scan(tmpRoot, { mode: 'full', noAudit: true });
+      expect(outcome.status).toBe('completed');
+      if (outcome.status !== 'completed') return;
+      expect(outcome.connections.some(c => c.connection_type === 'references'
+        && c.from.location?.file === 'Sources/Screen.swift'
+        && c.to.location?.file === 'Sources/Store.swift')).toBe(true);
+      expect(outcome.coverage?.blind_spots.some(s => s.includes('Swift')) ?? false).toBe(false);
+      expect(fs.existsSync(path.join(tmpRoot, 'Demo.xcodeproj'))).toBe(false);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it('reports a skipped Swift scanner as NOT analyzed, including a cached noop', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'navgator-skipped-swift-'));
+    try {
+      writeFixture(tmpRoot, 'Sources/Store.swift', 'final class Store {}\n');
+      for (const mode of ['full', 'auto'] as const) {
+        const outcome = await scan(tmpRoot, { mode, noAudit: true });
+        expect(outcome.status).toBe(mode === 'full' ? 'completed' : 'noop');
+        if (outcome.status !== 'completed' && outcome.status !== 'noop') continue;
+        const swift = outcome.coverage?.languages.find(l => l.language === 'Swift');
+        expect(swift?.analyzed).toBe(false);
+        expect(outcome.coverage?.blind_spots.some(s => s.includes('Swift') && s.includes('NOT analyzed'))).toBe(true);
+      }
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  }, 30000);
+
   it('a repo with a language no scanner consumes (Go) warns, names Go, and reports non-zero warnings_count', async () => {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'navgator-coverage-go-'));
     try {

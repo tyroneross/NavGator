@@ -145,6 +145,32 @@ afterEach(() => {
 });
 
 describe('Xcode target membership', () => {
+  it.each([true, false])('keeps root generated-project metadata and correct evidence paths when XcodeGen is %s', async validSpec => {
+    fs.rmSync(path.join(tmp, 'App/Demo.xcodeproj'), { recursive: true });
+    write('Demo.xcodeproj/project.pbxproj', PBXPROJ);
+    write('project.yml', validSpec ? 'name: Demo\ntargets:\n  Demo:\n    type: application\n    platform: macOS\n    sources: [App/Sources]\n' : 'targets: [docs, lint]\n');
+    const outcome = await scan(tmp, { mode: 'full', noAudit: true });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') return;
+    // The nested App project is also discovered; specifically pin the root.
+    const target = outcome.components.find(c => c.name === 'Demo' && (c.source.config_files.includes('project.yml') || c.source.config_files.includes('Demo.xcodeproj/project.pbxproj')));
+    expect(target).toBeDefined();
+    expect(target?.source.config_files.every(f => fs.existsSync(path.join(tmp, f)))).toBe(true);
+    expect(outcome.connections.some(c => c.to.component_id === target?.component_id && c.description?.includes('Demo.xcodeproj/project.pbxproj'))).toBe(true);
+    const index = JSON.parse(fs.readFileSync(path.join(tmp, '.navgator/architecture/index.json'), 'utf8'));
+    expect(index.project.targets.some((t: {name: string}) => t.name === 'Demo')).toBe(true);
+    expect(index.project.xcodeProject.path).toBe(path.join(tmp, 'Demo.xcodeproj/project.pbxproj'));
+  }, 30000);
+
+  it.each(['static', 'dynamic'] as const)('preserves %s libraries as build targets without launch entry points', kind => {
+    write('App/Demo.xcodeproj/project.pbxproj', PBXPROJ.replace('com.apple.product-type.application', `com.apple.product-type.library.${kind}`));
+    const [target] = parseXcodeProject(path.join(tmp, 'App/Demo.xcodeproj/project.pbxproj')).targets;
+    expect(target.type).toBe(`${kind}-library`);
+    const component = mapTargetToComponent(target, 0);
+    expect(component.metadata?.['targetType']).toBe(`${kind}-library`);
+    expect(detectEntryPoints([component], { skipManifests: true }).ids.size).toBe(0);
+  });
+
   it('resolves build-phase files through the group tree and reads synchronized folders', () => {
     const [target] = parseXcodeProject(path.join(tmp, 'App/Demo.xcodeproj/project.pbxproj')).targets;
     expect(target.name).toBe('Demo');

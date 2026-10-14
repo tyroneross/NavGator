@@ -328,7 +328,7 @@ export async function scanRustCode(projectRoot, walkSet, knownPackages) {
             last_verified: timestamp,
         });
     };
-    if (haveManifestData) {
+    {
         for (const file of files) {
             const crate = crateForFile(file.relativePath, crates);
             if (!crate)
@@ -338,7 +338,7 @@ export async function scanRustCode(projectRoot, walkSet, knownPackages) {
                 // A crate's own tests/, benches/ and examples/ reach its library by
                 // the crate's own name: that is an edge into src/lib.rs.
                 if (hit.ident === crate.ident && crate.libFile) {
-                    pushFileEdge(file.relativePath, crate.libFile, hit.line, 'imports', hit.ident, hit.snippet, `${file.relativePath} uses its own crate ${crate.name}`, testOnlyFiles.has(file.relativePath));
+                    pushFileEdge(file.relativePath, crate.libFile, hit.line, 'imports', hit.ident, hit.snippet, `${file.relativePath} uses its own crate ${crate.ident}`, testOnlyFiles.has(file.relativePath));
                     continue;
                 }
                 const compId = deps?.get(hit.ident);
@@ -658,8 +658,8 @@ export function stripRustNonCode(src) {
             out += blank(src.slice(i, j));
             i = j;
         }
-        else if (c === 'r' && (next === '"' || next === '#') && !/[\w]/.test(src[i - 1] ?? '')) {
-            const m = /^r(#*)"/.exec(src.slice(i, i + 260));
+        else if ((c === 'r' || (c === 'b' && next === 'r')) && !/[\w]/.test(src[i - 1] ?? '')) {
+            const m = /^(?:br|r)(#*)"/.exec(src.slice(i, i + 260));
             if (!m) {
                 out += c;
                 i++;
@@ -755,7 +755,9 @@ function inSpans(spans, offset) {
  * its leaf paths. Aliases and globs keep the path up to the alias/glob.
  */
 export function expandUseTree(body) {
-    const text = body.replace(/\s+/g, '');
+    // Strip the alias keyword while whitespace still separates it from names.
+    // Removing /as\w+$/ after whitespace removal truncates names such as Task.
+    const text = body.replace(/\s+as\s+(?:r#)?[A-Za-z_]\w*/g, '').replace(/\s+/g, '');
     const out = [];
     const walk = (prefix, tree) => {
         // Split `tree` on top-level commas.
@@ -783,7 +785,7 @@ export function expandUseTree(body) {
                 walk(prefix && head ? `${prefix}::${head}` : prefix || head, part.slice(brace + 1, -1));
                 continue;
             }
-            const leaf = part.replace(/as\w+$/, '').replace(/::\*$/, '').replace(/^\*$/, '');
+            const leaf = part.replace(/::\*$/, '').replace(/^\*$/, '');
             const full = prefix && leaf ? `${prefix}::${leaf}` : prefix || leaf;
             if (full && full !== 'self')
                 out.push(full.replace(/::self$/, ''));
@@ -928,13 +930,23 @@ function loadCrates(projectRoot, rustFiles) {
         const name = pkg && /^\s*name\s*=\s*"([^"]+)"/m.exec(pkg[1])?.[1];
         if (!name)
             continue; // a virtual workspace manifest owns no source
-        const libRel = rel ? `${rel}/src/lib.rs` : 'src/lib.rs';
+        const lib = /^\s*\[lib\]([\s\S]*?)(?=^\s*\[|(?![\s\S]))/m.exec(text)?.[1] ?? '';
+        const libName = /^\s*name\s*=\s*"([^"]+)"/m.exec(lib)?.[1] ?? name;
+        const libPath = /^\s*path\s*=\s*"([^"]+)"/m.exec(lib)?.[1] ?? 'src/lib.rs';
+        const libRel = path.posix.normalize(rel ? `${rel}/${libPath}` : libPath);
+        const rootFiles = [libRel];
+        for (const bin of text.matchAll(/^\s*\[\[bin\]\]([\s\S]*?)(?=^\s*\[|(?![\s\S]))/gm)) {
+            const binPath = /^\s*path\s*=\s*"([^"]+)"/m.exec(bin[1])?.[1];
+            if (binPath)
+                rootFiles.push(path.posix.normalize(rel ? `${rel}/${binPath}` : binPath));
+        }
         crates.push({
             dir: rel,
             manifest,
             name,
-            ident: name.replace(/-/g, '_'),
+            ident: libName.replace(/-/g, '_'),
             libFile: fs.existsSync(path.join(projectRoot, libRel)) ? libRel : undefined,
+            rootFiles,
         });
     }
     return crates;
@@ -951,6 +963,8 @@ function crateForFile(file, crates) {
 }
 /** A file that roots its own module tree (lib.rs, main.rs, bin/*, tests/*, build.rs...). */
 function isCrateRootFile(file, crate) {
+    if (crate?.rootFiles?.includes(file))
+        return true;
     const rel = crate && crate.dir ? file.slice(crate.dir.length + 1) : file;
     return /^(src\/(lib|main)\.rs|build\.rs|src\/bin\/[^/]+\.rs|src\/bin\/[^/]+\/main\.rs|(tests|benches|examples)\/[^/]+\.rs|(tests|benches|examples)\/[^/]+\/main\.rs)$/.test(rel);
 }

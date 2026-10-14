@@ -6,7 +6,7 @@ import { ScanResult } from '../../types.js';
 /**
  * Check if this is a Swift/Xcode project
  */
-export declare function detectSpm(projectRoot: string): boolean;
+export declare function detectSpm(projectRoot: string, scanRoot?: string): boolean;
 /**
  * Scan for Swift/iOS/Mac packages
  */

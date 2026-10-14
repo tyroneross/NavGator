@@ -20,8 +20,8 @@ const PRODUCT_TYPE_MAP = {
     'com.apple.product-type.framework': 'framework',
     'com.apple.product-type.bundle.unit-test': 'test',
     'com.apple.product-type.bundle.ui-testing': 'test',
-    'com.apple.product-type.library.static': 'framework',
-    'com.apple.product-type.library.dynamic': 'framework',
+    'com.apple.product-type.library.static': 'static-library',
+    'com.apple.product-type.library.dynamic': 'dynamic-library',
     'com.apple.product-type.tool': 'other',
 };
 // =============================================================================

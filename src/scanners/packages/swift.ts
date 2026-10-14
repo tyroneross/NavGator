@@ -5,6 +5,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { isXcodeGenSpec } from '../xcode/xcodegen-parser.js';
 import { glob } from '../../sorted-glob.js';
 import {
   ArchitectureComponent,
@@ -112,13 +113,21 @@ const SWIFT_FRAMEWORK_SIGNATURES: FrameworkSignature[] = [
 /**
  * Check if this is a Swift/Xcode project
  */
-export function detectSpm(projectRoot: string): boolean {
+export function detectSpm(projectRoot: string, scanRoot = projectRoot): boolean {
   if (
     fs.existsSync(path.join(projectRoot, 'Package.swift')) ||
     fs.existsSync(path.join(projectRoot, 'Podfile')) ||
     fs.existsSync(path.join(projectRoot, 'Cartfile'))
   ) {
     return true;
+  }
+
+  // XcodeGen specs are the source of truth before .xcodeproj is generated.
+  // Recognize their target/include keys without running the project's generator.
+  for (const name of ['project.yml', 'project.yaml']) {
+    try {
+      if (isXcodeGenSpec(path.join(projectRoot, name), scanRoot)) return true;
+    } catch { /* No readable XcodeGen spec at this root. */ }
   }
 
   // Check for .xcodeproj or .xcworkspace directories

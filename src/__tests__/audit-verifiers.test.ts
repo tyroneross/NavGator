@@ -178,6 +178,27 @@ describe('verifyHallucinatedEdge', () => {
 // ============================================================================
 
 describe('verifyWrongEndpoint', () => {
+  it.each([
+    ['use crate::inbox::{AgentObservation, Inbox};', 'crate::inbox::AgentObservation', true],
+    ['use super::aead::{NONCE_LEN as Size, TAG_LEN};', 'super::aead::NONCE_LEN', true],
+    ['use crate::model::{Task, nested::{FastSampler as Sampler}};', 'crate::model::nested::FastSampler', true],
+    ['use crate::model::FastSampler as Sampler;', 'crate::model::Sampler', false],
+    ['use crate::model::Task as _;', 'crate::model::Task', true],
+    ['// worker_core\nfn main() {}', 'worker_core', false],
+    ['fn main() { worker_core::daemon_main(); }', 'worker_core', true],
+    ['fn f() { crate::inbox::AgentObservation::new(); }', 'crate::inbox::AgentObservation::new', true],
+    ['use crate::other::{AgentObservation};', 'crate::inbox::AgentObservation', false],
+    ['use crate::inbox::{Inbox};', 'crate::inbox::AgentObservation', false],
+    ['use crate::inbox::{Inbox};', 'crate::inbox', false],
+    ['// use crate::inbox::AgentObservation;\nconst S: &str = "crate::inbox::AgentObservation";', 'crate::inbox::AgentObservation', false],
+  ])('checks canonical Rust paths: %s -> %s', async (source, symbol, ok) => {
+    fs.writeFileSync(path.join(workDir, 'source.rs'), source);
+    const conn = makeConnection({ code_reference: { file: 'source.rs', symbol } });
+    const out = await verifyWrongEndpoint([conn], ctxFor());
+    expect(out.samples[0].ok).toBe(ok);
+    expect(out.defectCount).toBe(ok ? 0 : 1);
+  });
+
   it('positive case: file present but symbol absent → defect', async () => {
     fs.writeFileSync(path.join(workDir, 'a.ts'), '// nothing relevant here');
     const target = makeComponent({ component_id: 'COMP_b', name: 'targetThingDef' });

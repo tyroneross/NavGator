@@ -6,6 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { glob, globSync } from './sorted-glob.js';
+import { isXcodeGenSpec, xcodeGenSpecFiles } from './scanners/xcode/xcodegen-parser.js';
 const DEFAULT_IGNORE_PATTERNS = [
     '**/node_modules/**',
     '**/dist/**',
@@ -308,6 +309,8 @@ const STACK_MANIFESTS = [
     'pyproject.toml',
     'Cargo.toml',
     'Package.swift',
+    'project.yml',
+    'project.yaml',
     'Podfile',
     'Cartfile',
     'go.mod',
@@ -345,6 +348,9 @@ export function discoverStackRoots(root, verbose) {
     const origins = new Set();
     for (const match of ignoredFiltered) {
         const normalized = match.replace(/\\/g, '/');
+        if (/\/(?:project\.ya?ml)$|^project\.ya?ml$/.test(normalized)
+            && !isXcodeGenSpec(path.join(root, normalized), root))
+            continue;
         const origin = path.posix.dirname(normalized);
         origins.add(origin === '.' ? '.' : origin);
     }
@@ -386,6 +392,8 @@ export function discoverStackRoots(root, verbose) {
  * the package/dependency graph in ways that ripple through every component.
  */
 const FULL_SCAN_TRIGGER_FILES = new Set([
+    'project.yml',
+    'project.yaml',
     // Lockfiles / manifests — change the package graph
     'package.json',
     'package-lock.json',
@@ -494,6 +502,11 @@ export function selectScanMode(fileChanges, index, options, now = Date.now()) {
             changed.add(f);
     }
     const changedMatchesTrigger = (file, trigger) => file === trigger || file.endsWith(`/${trigger}`);
+    // The hashed YAML inventory consists of known manifests and local XcodeGen
+    // includes. Their paths are arbitrary; all alter target/package resolution.
+    if ([...changed].some(file => /\.ya?ml$/i.test(file))) {
+        return { mode: 'full', reason: 'manifest-changed' };
+    }
     for (const trigger of FULL_SCAN_TRIGGER_FILES) {
         if (Array.from(changed).some((file) => changedMatchesTrigger(file, trigger))) {
             return { mode: 'full', reason: 'manifest-changed' };
@@ -572,7 +585,7 @@ export const SCAN_COVERAGE_ANALYZED_LANGUAGES = new Set([
  * in that case, so a fully-covered scan stays byte-identical to a scan that
  * predates this change.
  */
-function computeScanCoverage(scannableFiles, components, connections) {
+function computeScanCoverage(scannableFiles, components, connections, analyzedLanguages) {
     const filesByLanguage = new Map();
     for (const file of scannableFiles) {
         const lang = languageOf(file);
@@ -629,7 +642,7 @@ function computeScanCoverage(scannableFiles, components, connections) {
     }
     const languages = [...filesByLanguage.entries()]
         .map(([language, files]) => {
-        const analyzed = SCAN_COVERAGE_ANALYZED_LANGUAGES.has(language);
+        const analyzed = analyzedLanguages.has(language);
         return {
             language,
             files: files.length,
@@ -649,7 +662,10 @@ function computeScanCoverage(scannableFiles, components, connections) {
         if (!lang.analyzed) {
             hasGap = true;
             blindSpots.push(`${lang.files} ${lang.language} file(s) are present but NOT analyzed. NavGator's ` +
-                `scanners cover ${analyzedLanguageNames} only, so zero ${lang.language} edges here ` +
+                (SCAN_COVERAGE_ANALYZED_LANGUAGES.has(lang.language)
+                    ? `source scanner was skipped, did not complete, or has no persisted analysis record; `
+                    : `scanners cover ${analyzedLanguageNames} only; `) +
+                `zero ${lang.language} edges here ` +
                 `means "not measured", never "not coupled".`);
         }
         else if (lang.files > 0 && lang.internal_edges === 0) {
@@ -886,6 +902,8 @@ export async function scan(projectRoot, options = {}) {
         // decide whether to force a full scan. Manifests are NOT scanned by the
         // per-language scanners — they're tracked here only for change detection.
         const manifestPatterns = [
+            'project.yml',
+            'project.yaml',
             'package.json',
             'package-lock.json',
             'pnpm-lock.yaml',
@@ -930,13 +948,22 @@ export async function scan(projectRoot, options = {}) {
             if (!manifestFiles.includes(file))
                 manifestFiles.push(file);
         }
-        const swiftManifestFiles = await glob('**/{Package.swift,Package.resolved,Podfile,Podfile.lock,Cartfile,Cartfile.resolved}', {
+        const swiftManifestFiles = await glob('**/{Package.swift,Package.resolved,Podfile,Podfile.lock,Cartfile,Cartfile.resolved,project.yml,project.yaml}', {
             cwd: root,
             ignore: getIgnorePatterns(root),
         });
+        const xcodeGenInputs = new Set();
         for (const file of swiftManifestFiles) {
             if (!manifestFiles.includes(file))
                 manifestFiles.push(file);
+            if (/(?:^|\/)project\.ya?ml$/.test(file)) {
+                for (const included of xcodeGenSpecFiles(root, path.join(root, file))) {
+                    const rel = path.relative(root, included).replace(/\\/g, '/');
+                    xcodeGenInputs.add(rel);
+                    if (!manifestFiles.includes(rel))
+                        manifestFiles.push(rel);
+                }
+            }
         }
         const nestedModuleConfigFiles = await glob('**/{tsconfig.json,jsconfig.json}', {
             cwd: root,
@@ -980,6 +1007,15 @@ export async function scan(projectRoot, options = {}) {
         // ==========================================================================
         const priorIndex = await loadIndex(config, root);
         const decision = selectScanMode(fileChanges, priorIndex, options);
+        if ([...fileChanges.added, ...fileChanges.modified, ...fileChanges.removed].some(file => xcodeGenInputs.has(file))) {
+            decision.mode = 'full';
+            decision.reason = 'manifest-changed';
+        }
+        if (priorIndex && priorIndex.analyzed_languages === undefined) {
+            // Upgrade old caches once rather than inventing source-analysis coverage.
+            decision.mode = 'full';
+            decision.reason = 'schema-mismatch';
+        }
         // scanType captures the mode the scan ACTUALLY ran in (after potential
         // integrity-check promotion). Initialized to the decision; may be promoted
         // to 'incremental→full' below.
@@ -1061,7 +1097,7 @@ export async function scan(projectRoot, options = {}) {
             // short-circuit), so the coverage table can be computed from the
             // existing graph without a fresh Phase-3 pass — a repo whose blind spot
             // was already disclosed on the prior scan must not go quiet on a noop.
-            const noopCoverage = computeScanCoverage(scannableFiles, existingComponents, existingConnections);
+            const noopCoverage = computeScanCoverage(scannableFiles, existingComponents, existingConnections, new Set(priorIndex?.analyzed_languages ?? []));
             await options._beforeLeaseRelease?.();
             return {
                 status: 'noop',
@@ -1093,6 +1129,7 @@ export async function scan(projectRoot, options = {}) {
         const allComponents = [];
         const allConnections = [];
         const allWarnings = [];
+        const analyzedLanguages = new Set();
         let promptScanResultHolder;
         let projectMetadata;
         // ==========================================================================
@@ -1480,9 +1517,13 @@ export async function scan(projectRoot, options = {}) {
                 // against the complete universe, then retain only dirty-origin edges for
                 // the incremental delta.
                 const tsJsImportResult = await scanImports(root, nonPythonSourceFiles, npmKnownPackages);
+                analyzedLanguages.add('TypeScript');
+                analyzedLanguages.add('JavaScript');
                 const pythonImportResult = pythonSourceFiles.length > 0
                     ? await scanImports(root, pythonSourceFiles, pipKnownPackages)
                     : { components: [], connections: [], warnings: [] };
+                if (pythonSourceFiles.length > 0)
+                    analyzedLanguages.add('Python');
                 const importResult = {
                     components: [...tsJsImportResult.components, ...pythonImportResult.components],
                     connections: [...tsJsImportResult.connections, ...pythonImportResult.connections],
@@ -1595,21 +1636,36 @@ export async function scan(projectRoot, options = {}) {
                 });
             }
             // Swift code analysis (runtime deps, protocols, state, LLM calls)
-            const swiftStackRoots = stackRoots.filter(sr => detectSpm(sr.path));
+            const swiftStackRoots = stackRoots.filter(sr => detectSpm(sr.path, root));
             if (swiftStackRoots.length > 0) {
                 if (options.verbose)
                     console.log('  - Scanning Swift code connections...');
                 try {
+                    // Source manifests are authoritative when present, including target
+                    // dependencies that generated-project parsing does not yet expose.
+                    const { scanXcodeGen } = await import('./scanners/xcode/xcodegen-parser.js');
+                    for (const sr of swiftStackRoots) {
+                        try {
+                            const result = scanXcodeGen(root, sr.path);
+                            allComponents.push(...result.components);
+                            allConnections.push(...result.connections);
+                            allWarnings.push(...result.warnings);
+                        }
+                        catch (e) {
+                            allWarnings.push({ type: 'parse_error', message: `XcodeGen mapping failed: ${e.message}` });
+                        }
+                    }
                     // Phase 1 Swift package nodes — frameworks detected from `import`
                     // (tagged swift+import) and Package.swift / Podfile dependencies — so
                     // each file's `import X` becomes an edge to that node.
                     const SWIFT_MANIFEST_RE = /(^|\/)(Package\.swift|Podfile)$/;
                     const swiftKnownPackages = allComponents
-                        .filter(c => (c.tags?.includes('swift') && c.tags?.includes('import')) ||
+                        .filter(c => (c.tags?.includes('swift') && (c.tags?.includes('import') || c.tags?.includes('xcodegen-target') || c.tags?.includes('xcodegen-package'))) ||
                         c.source.config_files?.some(f => SWIFT_MANIFEST_RE.test(f.replace(/\\/g, '/'))))
                         .filter(c => c.type !== 'infra')
                         .map(c => ({ component_id: c.component_id, module: c.name }));
                     const swiftResult = await scanSwiftCode(root, incWalkSet, swiftKnownPackages);
+                    analyzedLanguages.add('Swift');
                     allComponents.push(...swiftResult.components);
                     allConnections.push(...swiftResult.connections);
                     allWarnings.push(...swiftResult.warnings);
@@ -1643,18 +1699,22 @@ export async function scan(projectRoot, options = {}) {
                         const xcodeData = parseXcodeProject(pbxprojPath);
                         const timestamp = Date.now();
                         for (const target of xcodeData.targets) {
-                            const comp = mapTargetToComponent(target, timestamp);
+                            const specTarget = allComponents.find(c => c.tags?.includes('xcodegen-target') && c.name === target.name
+                                && c.metadata?.['origin_root'] === swiftRoot.origin);
+                            const comp = specTarget ?? mapTargetToComponent(target, timestamp);
+                            if (!specTarget)
+                                comp.source.config_files = [path.relative(root, pbxprojPath).split(path.sep).join('/')];
                             if (swiftRoot.origin !== '.') {
                                 comp.metadata = { ...comp.metadata, origin_root: swiftRoot.origin };
-                                comp.source.config_files = comp.source.config_files.map(file => path.posix.join(swiftRoot.origin, path.basename(path.dirname(pbxprojPath)), file));
                             }
-                            allComponents.push(comp);
+                            if (!specTarget)
+                                allComponents.push(comp);
                             const targetForMapping = {
                                 ...target,
                                 sourceFiles: xcodeTargetMembers(target, pbxprojPath, root, allComponents),
                             };
                             const memberConns = mapSourceMembership(targetForMapping, comp.component_id, timestamp);
-                            if (swiftRoot.origin !== '.') {
+                            {
                                 const pbxprojRelative = path.posix.join(swiftRoot.origin, path.basename(path.dirname(pbxprojPath)), 'project.pbxproj');
                                 for (const connection of memberConns) {
                                     if (connection.from.location?.file === 'project.pbxproj') {
@@ -1665,7 +1725,8 @@ export async function scan(projectRoot, options = {}) {
                                     }
                                 }
                             }
-                            allConnections.push(...memberConns);
+                            if (!specTarget)
+                                allConnections.push(...memberConns);
                             // The detected Xcode toolchain node builds this target. Without
                             // this edge that node never has a connection and `dead` reports
                             // Xcode itself as unused infra.
@@ -1757,6 +1818,7 @@ export async function scan(projectRoot, options = {}) {
                         };
                     });
                     const rustResult = await scanRustCode(root, incWalkSet, cargoKnownPackages);
+                    analyzedLanguages.add('Rust');
                     allComponents.push(...rustResult.components);
                     allConnections.push(...rustResult.connections);
                     allWarnings.push(...rustResult.warnings);
@@ -2347,6 +2409,7 @@ export async function scan(projectRoot, options = {}) {
                 freshIndex.schema_version = SCHEMA_VERSION;
                 freshIndex.stable_id_scheme = STABLE_ID_SCHEME_VERSION;
                 freshIndex.setup_phase = options._setupPhase ?? priorIndex?.setup_phase;
+                freshIndex.analyzed_languages = [...analyzedLanguages].sort();
                 // Run 2 — D5: persist EWMA + audit history bookkeeping.
                 if (auditReport) {
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2517,7 +2580,7 @@ export async function scan(projectRoot, options = {}) {
         // always describes the whole known graph, not only what just changed. Its
         // warnings are pushed into `allWarnings` BEFORE `warnings_count` is read
         // below, so a coverage gap is never silently absent from that count.
-        const scanCoverage = computeScanCoverage(scannableFiles, finalComponents, finalConnections);
+        const scanCoverage = computeScanCoverage(scannableFiles, finalComponents, finalConnections, analyzedLanguages);
         allWarnings.push(...scanCoverage.warnings);
         if (options.verbose) {
             console.log(`\nScan complete in ${duration}ms`);

@@ -101,7 +101,8 @@
     "graphology": "^0.26.0",
     "graphology-communities-louvain": "^2.0.2",
     "graphology-metrics": "^2.4.0",
-    "ts-morph": "^27.0.2"
+    "ts-morph": "^27.0.2",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@sourcegraph/scip-typescript": "^0.4.0",

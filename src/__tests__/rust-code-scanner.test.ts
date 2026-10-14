@@ -28,6 +28,36 @@ afterEach(() => {
 });
 
 describe('scanRustCode', () => {
+  it('connects a configured library name/path to thin binary callers without package hints', async () => {
+    writeFixture('Cargo.toml', '[package]\nname = "worker"\nversion = "0.1.0"\n[lib]\nname = "worker_core"\npath = "src/main.rs"\n[[bin]]\nname = "worker-agent"\npath = "entry/daemon.rs"\n');
+    writeFixture('src/main.rs', 'pub fn daemon_main() {}\n');
+    writeFixture('entry/daemon.rs', 'fn main() { worker_core::daemon_main(); }\n');
+    const result = await scanRustCode(tmp);
+    expect(result.connections.some(c => c.connection_type === 'imports' && c.from.location?.file === 'entry/daemon.rs'
+      && c.to.location?.file === 'src/main.rs' && c.code_reference?.symbol === 'worker_core')).toBe(true);
+  });
+
+  it('does not expose code inside raw byte strings with embedded quotes', () => {
+    const stripped = stripRustNonCode('let b = br#"before " crate::ghost::Missing " after"#;\nuse crate::real::Task;');
+    expect(stripped).not.toContain('ghost');
+    expect(stripped).toContain('use crate::real::Task;');
+  });
+  it('preserves names containing as while removing actual use aliases', async () => {
+    expect(expandUseTree('crate::model::{Task, FastSampler as Sampler, nested::{CanvasMarker as Marker}}')).toEqual([
+      'crate::model::Task', 'crate::model::FastSampler', 'crate::model::nested::CanvasMarker',
+    ]);
+    expect(expandUseTree('crate::model::{Task as _, FastSampler as r#Sampler}')).toEqual(['crate::model::Task', 'crate::model::FastSampler']);
+    writeFixture('Cargo.toml', '[package]\nname = "demo"\nversion = "0.1.0"\n');
+    writeFixture('src/lib.rs', 'mod task;\nuse crate::task::Task as Job;\n');
+    writeFixture('src/task.rs', 'pub struct Task;\n');
+    const result = await scanRustCode(tmp);
+    expect(result.connections.some(c => c.connection_type === 'imports'
+      && c.from.location?.file === 'src/lib.rs'
+      && c.to.location?.file === 'src/task.rs'
+      && c.code_reference?.symbol === 'crate::task::Task')).toBe(true);
+    expect(result.components.some(c => c.name === 'T')).toBe(false);
+  });
+
   it('detects modules, types, trait impls, internal imports, external crates, and LLM calls', async () => {
     writeFixture('Cargo.toml', '[package]\nname = "demo"\nversion = "0.1.0"\n');
 

@@ -14,6 +14,7 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { expandUseTree, stripRustNonCode } from '../scanners/rust/code-scanner.js';
 // Code-level component types whose `code_reference.symbol` should appear in
 // the recorded source file.
 const CODE_COMPONENT_TYPES = new Set([
@@ -288,14 +289,44 @@ export async function verifyWrongEndpoint(samples, ctx) {
         // \b does not match around them.
         let found = false;
         const tried = [];
-        if (symbol && symbol.length > 1) {
+        // Rust's grouped/aliased imports have a canonical path that need not occur
+        // literally in the file. Validate the parsed path, excluding comments and
+        // strings; a matching leaf in a different module is insufficient evidence.
+        const rustImport = filePath.endsWith('.rs') && conn.connection_type === 'imports'
+            && typeof symbol === 'string' && /^(?:[A-Za-z_]\w*::|[a-z_]\w*$)/.test(symbol);
+        if (rustImport) {
+            const code = stripRustNonCode(content);
+            const paths = new Set();
+            const useRe = /(^|[;{}\s])(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);/g;
+            const useSpans = [];
+            let match;
+            while ((match = useRe.exec(code)) !== null) {
+                useSpans.push([match.index + match[1].length, match.index + match[0].length]);
+                for (const imported of expandUseTree(match[2]))
+                    paths.add(imported);
+            }
+            const inlineRe = /(?<![\w:])([A-Za-z_]\w*(?:::[A-Za-z_]\w*)+)/g;
+            while ((match = inlineRe.exec(code)) !== null) {
+                if (!useSpans.some(([start, end]) => match.index >= start && match.index < end)) {
+                    paths.add(match[1]);
+                    // Own-crate links record the crate head (e.g. worker_core), while
+                    // canonical paths retain all segments for stricter matching.
+                    paths.add(match[1].split('::')[0]);
+                }
+            }
+            for (const imported of [...paths])
+                paths.add(imported.split('::')[0]);
+            tried.push(`Rust import="${symbol}"`);
+            found = paths.has(symbol);
+        }
+        if (!rustImport && symbol && symbol.length > 1) {
             tried.push(`symbol="${symbol}"`);
             if (symbolAppearsIn(content, symbol))
                 found = true;
             if (!found && fetchEndpointAppearsIn(content, symbol))
                 found = true;
         }
-        if (!found && targetName && targetName.length > 1) {
+        if (!rustImport && !found && targetName && targetName.length > 1) {
             tried.push(`name="${targetName}"`);
             if (symbolAppearsIn(content, targetName))
                 found = true;

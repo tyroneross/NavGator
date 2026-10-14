@@ -70,14 +70,14 @@
     }
   ],
   "coverage": {
-    "analyzed_files": 399,
+    "analyzed_files": 401,
     "blind_spots": [
       "8 JavaScript file(s) were analyzed but produced zero internal edges. Either those files genuinely import nothing local, or the scanner missed them — this index cannot tell the two apart, so do not read the absence as low coupling.",
       "8 Shell file(s) are present but NOT analyzed. NavGator's import scanner covers JavaScript/Python/TypeScript only, so zero Shell edges here means \"not measured\", never \"not coupled\".",
       "Edges come from matching import syntax in raw file text, not from a compiler, so a specifier inside a comment or a string literal counts as an edge. The error runs in the safe direction — blast radius over-reports dependents rather than hiding them — but a listed dependent may be a commented-out import or a test fixture string.",
       "Only static import/require/re-export edges are indexed. Runtime wiring — dependency injection, string-keyed registries, HTTP calls, queue topics — is not."
     ],
-    "internal_edges": 1139,
+    "internal_edges": 1147,
     "languages": [
       {
         "analyzed": true,
@@ -99,8 +99,8 @@
       },
       {
         "analyzed": true,
-        "files": 380,
-        "internal_edges": 1138,
+        "files": 382,
+        "internal_edges": 1146,
         "language": "TypeScript"
       }
     ],
@@ -1410,6 +1410,15 @@
         "src/types.ts"
       ]
     },
+    "src/__tests__/xcodegen-parser.test.ts": {
+      "imported_by": [],
+      "imports": [
+        "src/scanner.ts",
+        "src/scanners/xcode/xcodegen-parser.ts"
+      ],
+      "module": "src/__tests__",
+      "type_only_imports": []
+    },
     "src/agent-output.ts": {
       "imported_by": [
         "src/__tests__/agent-output.test.ts",
@@ -1639,6 +1648,7 @@
         "src/audit/self-test.ts"
       ],
       "imports": [
+        "src/scanners/rust/code-scanner.ts",
         "src/types.ts"
       ],
       "module": "src/audit",
@@ -3305,6 +3315,7 @@
         "src/__tests__/scanner-incremental.test.ts",
         "src/__tests__/spof-rule.test.ts",
         "src/__tests__/xcode-target-membership.test.ts",
+        "src/__tests__/xcodegen-parser.test.ts",
         "src/cli/commands/freshness.ts",
         "src/cli/commands/misc.ts",
         "src/cli/commands/prompts.ts",
@@ -3356,6 +3367,7 @@
         "src/scanners/swift/code-scanner.ts",
         "src/scanners/xcode/pbxproj-parser.ts",
         "src/scanners/xcode/storyboard-scanner.ts",
+        "src/scanners/xcode/xcodegen-parser.ts",
         "src/sorted-glob.ts",
         "src/storage.ts",
         "src/storage/markdown-view.ts",
@@ -3608,6 +3620,7 @@
         "src/scanner.ts"
       ],
       "imports": [
+        "src/scanners/xcode/xcodegen-parser.ts",
         "src/sorted-glob.ts",
         "src/types.ts"
       ],
@@ -3656,6 +3669,7 @@
     "src/scanners/rust/code-scanner.ts": {
       "imported_by": [
         "src/__tests__/rust-code-scanner.test.ts",
+        "src/audit/verifiers.ts",
         "src/scanner.ts"
       ],
       "imports": [
@@ -3703,7 +3717,8 @@
     "src/scanners/xcode/pbxproj-parser.ts": {
       "imported_by": [
         "src/__tests__/xcode-target-membership.test.ts",
-        "src/scanner.ts"
+        "src/scanner.ts",
+        "src/scanners/xcode/xcodegen-parser.ts"
       ],
       "imports": [
         "src/types.ts"
@@ -3716,6 +3731,20 @@
         "src/scanner.ts"
       ],
       "imports": [
+        "src/sorted-glob.ts",
+        "src/types.ts"
+      ],
+      "module": "src/scanners",
+      "type_only_imports": []
+    },
+    "src/scanners/xcode/xcodegen-parser.ts": {
+      "imported_by": [
+        "src/__tests__/xcodegen-parser.test.ts",
+        "src/scanner.ts",
+        "src/scanners/packages/swift.ts"
+      ],
+      "imports": [
+        "src/scanners/xcode/pbxproj-parser.ts",
         "src/sorted-glob.ts",
         "src/types.ts"
       ],
@@ -3760,7 +3789,8 @@
         "src/scanners/prompts/detector.ts",
         "src/scanners/rust/code-scanner.ts",
         "src/scanners/swift/code-scanner.ts",
-        "src/scanners/xcode/storyboard-scanner.ts"
+        "src/scanners/xcode/storyboard-scanner.ts",
+        "src/scanners/xcode/xcodegen-parser.ts"
       ],
       "imports": [],
       "module": "src",
@@ -3973,6 +4003,7 @@
         "src/scanners/swift/swiftui-scanner.ts",
         "src/scanners/xcode/pbxproj-parser.ts",
         "src/scanners/xcode/storyboard-scanner.ts",
+        "src/scanners/xcode/xcodegen-parser.ts",
         "src/setup.ts",
         "src/storage.ts",
         "src/storage/markdown-view.ts",
@@ -5543,7 +5574,7 @@
   "generator": "navgator arch-index",
   "hotspots": [
     {
-      "dependents": 109,
+      "dependents": 110,
       "file": "src/types.ts",
       "module": "src"
     },
@@ -5563,7 +5594,7 @@
       "module": "src"
     },
     {
-      "dependents": 30,
+      "dependents": 31,
       "file": "src/scanner.ts",
       "module": "src"
     },
@@ -5588,7 +5619,7 @@
       "module": "src/__tests__"
     },
     {
-      "dependents": 20,
+      "dependents": 21,
       "file": "src/sorted-glob.ts",
       "module": "src"
     },
@@ -5690,7 +5721,7 @@
       "to": "src/remote"
     },
     {
-      "edges": 28,
+      "edges": 29,
       "from": "src",
       "to": "src/scanners"
     },
@@ -5705,7 +5736,7 @@
       "to": "src/temporal"
     },
     {
-      "edges": 134,
+      "edges": 135,
       "from": "src/__tests__",
       "to": "src"
     },
@@ -5765,7 +5796,7 @@
       "to": "src/remote"
     },
     {
-      "edges": 35,
+      "edges": 36,
       "from": "src/__tests__",
       "to": "src/scanners"
     },
@@ -5798,6 +5829,11 @@
       "edges": 1,
       "from": "src/audit",
       "to": "src/parsers"
+    },
+    {
+      "edges": 1,
+      "from": "src/audit",
+      "to": "src/scanners"
     },
     {
       "edges": 105,
@@ -5925,7 +5961,7 @@
       "to": "src"
     },
     {
-      "edges": 41,
+      "edges": 43,
       "from": "src/scanners",
       "to": "src"
     },
@@ -5997,7 +6033,7 @@
       "curated": true,
       "dependents": [
         {
-          "edges": 134,
+          "edges": 135,
           "module": "src/__tests__"
         },
         {
@@ -6005,7 +6041,7 @@
           "module": "src/cli"
         },
         {
-          "edges": 41,
+          "edges": 43,
           "module": "src/scanners"
         },
         {
@@ -6055,7 +6091,7 @@
       ],
       "depends_on": [
         {
-          "edges": 28,
+          "edges": 29,
           "module": "src/scanners"
         },
         {
@@ -6118,11 +6154,11 @@
       "dependents": [],
       "depends_on": [
         {
-          "edges": 134,
+          "edges": 135,
           "module": "src"
         },
         {
-          "edges": 35,
+          "edges": 36,
           "module": "src/scanners"
         },
         {
@@ -6186,7 +6222,7 @@
           "module": "web"
         }
       ],
-      "files": 113,
+      "files": 114,
       "id": "src/__tests__",
       "key_files": [
         "src/__tests__/helpers.ts"
@@ -6218,6 +6254,10 @@
         {
           "edges": 1,
           "module": "src/parsers"
+        },
+        {
+          "edges": 1,
+          "module": "src/scanners"
         }
       ],
       "files": 12,
@@ -6627,25 +6667,29 @@
       "curated": true,
       "dependents": [
         {
-          "edges": 35,
+          "edges": 36,
           "module": "src/__tests__"
         },
         {
-          "edges": 28,
+          "edges": 29,
           "module": "src"
         },
         {
           "edges": 2,
           "module": "src/cli"
+        },
+        {
+          "edges": 1,
+          "module": "src/audit"
         }
       ],
       "depends_on": [
         {
-          "edges": 41,
+          "edges": 43,
           "module": "src"
         }
       ],
-      "files": 29,
+      "files": 30,
       "id": "src/scanners",
       "key_files": [
         "src/scanners/connections/import-scanner.ts",

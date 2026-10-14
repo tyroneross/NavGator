@@ -5,7 +5,7 @@
 import { ArchitectureComponent, ArchitectureConnection } from '../../types.js';
 export interface XcodeTarget {
     name: string;
-    type: 'app' | 'extension' | 'test' | 'framework' | 'widget' | 'other';
+    type: 'app' | 'extension' | 'test' | 'framework' | 'static-library' | 'dynamic-library' | 'widget' | 'other';
     bundleId?: string;
     productName?: string;
     /**
