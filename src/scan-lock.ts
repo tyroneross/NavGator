@@ -386,12 +386,13 @@ function acquireAcquisitionGate(
             try { fs.unlinkSync(gatePath); } catch { /* retry loop decides */ }
           }
         }
-        sleepSync(pollMs);
-        continue;
+        // Fall through to the deadline check. A live recovery claimant that
+        // never finishes ('wait') is never fenced on heartbeat age when its
+        // fingerprint verifies, so without this check acquisition spins forever.
       }
       if (now() >= deadline) {
-        // The gate was alive and repeatedly held by other contenders for the
-        // entire wait budget: this owner simply never won a turn. That is
+        // The gate (or its recovery claim) was alive and held by other
+        // contenders for the entire wait budget: this owner simply never won a turn. That is
         // contention, not an operational fault — the caller maps it to a
         // retryable result and re-derives the truthful reason from the
         // canonical scan lease (see acquireScanLease).

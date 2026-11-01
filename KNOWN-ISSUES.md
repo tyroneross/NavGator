@@ -6,6 +6,27 @@ Track issues with known repro and clear remediation paths. Closed issues move to
 
 ## Open
 
+### The two-process dead-lease race test fails about 1 run in 3 with two sequential winners
+
+**Status:** open
+**Reported:** 2026-11-01, while fixing the gate-recovery deadline hang
+**Severity:** test flake (blocks a green `scan-lock.test.ts` run; no product defect observed)
+
+**What happens.** `allows exactly one winner when two processes reclaim the same dead lease`
+(`src/__tests__/freshness/scan-lock.test.ts`) failed 3 of 8 runs on unmodified HEAD `d61eddf`
+and 2 of 6 with the deadline fix applied. Every failure reports two `ok: true` results.
+
+**Why it is not a mutual-exclusion breach.** Instrumenting the child runner with acquire and
+release timestamps showed disjoint hold windows in all 3 captured failures — for example, one
+child released at `…718203` and the other acquired at `…718209`. The test writes its start
+barrier immediately after spawning, before either child has loaded Node and the transpiled
+module, so startup skew can exceed the winner's 100 ms critical section plus 250 ms hold. The
+late child then legitimately acquires a released lease.
+
+**Recommendation.** Have each child signal readiness (e.g. touch a per-child ready file) and
+write the barrier only after both are ready, or hold the winning lease until the parent has
+collected both results. Assert overlap-free hold windows rather than a winner count.
+
 ### SwiftUI navigation and composed-view edges still name components that do not exist
 
 **Status:** open (narrowed from 98.7% of all Swift edges to 16 edges)

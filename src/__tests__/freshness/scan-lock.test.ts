@@ -480,6 +480,62 @@ describe('owner-safe scan lease', () => {
     fs.unlinkSync(gatePath);
   });
 
+  it('returns retryable contention before its deadline when a live gate-recovery claimant is stuck', () => {
+    // A dead gate whose recovery claim is held by a live, fingerprint-verified
+    // claimant that never finishes (SIGSTOP, debugger, blocked event loop).
+    // Verified owners are never fenced on heartbeat age, so the claim stays
+    // unreclaimable forever; acquisition must still honor its own deadline.
+    const lockPath = scanLockPath(root);
+    const gatePath = `${lockPath}.acquire`;
+    const DEAD_PID = 999_001;
+    const STUCK_PID = 999_002;
+    const deadGateToken = 'dead-gate-generation';
+    const t0 = Date.now();
+    fs.writeFileSync(gatePath, JSON.stringify({
+      version: 1,
+      pid: DEAD_PID,
+      token: deadGateToken,
+      started_at: t0,
+      heartbeat_at: t0,
+      scan_type: 'acquisition-gate',
+      owner_fingerprint: `fp-${DEAD_PID}`,
+    }));
+    fs.writeFileSync(`${gatePath}.recover.${deadGateToken}`, JSON.stringify({
+      version: 1,
+      pid: STUCK_PID,
+      token: 'stuck-recovery-claim',
+      started_at: t0 - 10 * 60_000,
+      heartbeat_at: t0 - 10 * 60_000,
+      scan_type: 'acquisition-gate-recovery',
+      owner_fingerprint: `fp-${STUCK_PID}`,
+    }));
+
+    // Turn a hang into a failure: a loop that ignores its deadline keeps
+    // calling now() long after the 30ms budget would have expired.
+    let nowCalls = 0;
+    const guardedNow = (): number => {
+      nowCalls += 1;
+      if (nowCalls > 20_000) throw new Error('acquisition looped past its deadline');
+      return Date.now();
+    };
+
+    const started = Date.now();
+    const result = acquireScanLease(lockPath, 'contender', {
+      startHeartbeat: false,
+      gateWaitMs: 30,
+      gatePollMs: 1,
+      now: guardedNow,
+      isPidAlive: (pid) => pid !== DEAD_PID,
+      getProcessFingerprint: (pid) => `fp-${pid}`,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.retryable).toBe(true);
+    expect(Date.now() - started).toBeLessThan(2000);
+    // The stuck claimant's generation is untouched: no second successor.
+    expect(readScanLease(gatePath)?.token).toBe(deadGateToken);
+  });
+
   it('allows exactly one winner when two processes reclaim the same dead lease', async () => {
     const lockPath = scanLockPath(root);
     const dead: ScanLeaseRecord = {
