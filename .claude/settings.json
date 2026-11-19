@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "npx @tyroneross/bookmark precompact 2>/dev/null || echo '{}'",
-            "timeout": 10000
+            "timeout": 10
           }
         ]
       }
@@ -19,7 +19,7 @@
           {
             "type": "command",
             "command": "npx @tyroneross/bookmark restore 2>/dev/null || echo '{}'",
-            "timeout": 5000
+            "timeout": 5
           }
         ]
       }
@@ -31,7 +31,7 @@
           {
             "type": "command",
             "command": "npx @tyroneross/bookmark check 2>/dev/null || true",
-            "timeout": 3000,
+            "timeout": 3,
             "async": true
           }
         ]
@@ -44,7 +44,7 @@
           {
             "type": "command",
             "command": "npx @tyroneross/bookmark stop 2>/dev/null || echo '{\"decision\": \"approve\"}'",
-            "timeout": 10000
+            "timeout": 10
           }
         ]
       }
