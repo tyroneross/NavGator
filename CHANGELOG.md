@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/tyroneross/NavGator/compare/navgator-v0.10.1...navgator-v0.10.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* **scan-lock:** honor the acquisition deadline on the gate-recovery path ([305e7c1](https://github.com/tyroneross/NavGator/commit/305e7c180e06e9d86055e97cb58367b8eda7536d))
+
 ## [0.10.1](https://github.com/tyroneross/NavGator/compare/navgator-v0.10.0...navgator-v0.10.1) (2026-09-26)
 
 
